@@ -28,6 +28,8 @@ export default function AdminLeadInbox() {
   const [loadError, setLoadError] = useState("");
   const [leads, setLeads] = useState([]);
   const [salesLeads, setSalesLeads] = useState([]);
+  const [registeredAccounts, setRegisteredAccounts] = useState([]);
+  const [accountsMayBeTruncated, setAccountsMayBeTruncated] = useState(false);
   const [salesUpdating, setSalesUpdating] = useState("");
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState("");
@@ -48,6 +50,8 @@ export default function AdminLeadInbox() {
       if (payload.error || !payload.success) throw new Error(payload.error || "Could not load leads.");
       setLeads(payload.quarryLeads || []);
       setSalesLeads(payload.salesLeads || []);
+      setRegisteredAccounts(payload.registeredAccounts || []);
+      setAccountsMayBeTruncated(Boolean(payload.accountsMayBeTruncated));
     } catch (error) {
       console.error("Failed to load private leads", error);
       setLoadError("Unable to load leads. Check that you are signed in to your S&S owner account, then refresh.");
@@ -161,7 +165,7 @@ export default function AdminLeadInbox() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">Private S&S Admin</p>
           <h1 className="mt-2 font-heading text-3xl font-bold text-foreground sm:text-4xl">Lead Inbox</h1>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">New homepage and enterprise inquiries appear here alongside buyer, seller and quarry-link requests. Follow up by email, review the request, and update each lead as you work.</p>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">Registered customer accounts appear here alongside homepage, enterprise, buyer, seller and quarry-link requests. Follow up by email, review the request, and update each lead as you work.</p>
         </div>
 
         <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-6">
@@ -189,6 +193,11 @@ export default function AdminLeadInbox() {
           <div className="mt-3 text-xs text-muted-foreground">Showing {filteredSales.length} of {salesLeads.length} website inquiries and {filtered.length} of {leads.length} quarry pipeline leads</div>
         </div>
 
+        <section className="mt-8" aria-label="Registered customer accounts">
+          <h2 className="font-heading text-xl font-bold text-foreground">Registered customer accounts ({registeredAccounts.length}{accountsMayBeTruncated ? '+' : ''})</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Every new account appears here automatically, even if the member never subscribes or sends an inquiry. These are account registrations, not marketing opt-ins.</p>
+          {loading ? <p className="mt-4 text-sm text-muted-foreground">Loading accounts…</p> : <div className="mt-4 grid gap-3 sm:grid-cols-2">{registeredAccounts.filter((a) => [a.name, a.email].join(' ').toLowerCase().includes(query.trim().toLowerCase())).map((a) => <article key={a.id} className="rounded-xl border border-border bg-card p-4"><p className="font-semibold break-words">{a.name || a.email}</p><p className="text-sm break-words text-muted-foreground">{a.email}</p><p className="mt-2 text-xs text-muted-foreground">Registered {formatDate(a.created_date)}</p>{a.email && <a className="mt-2 inline-block text-sm font-semibold text-sky-700 underline" href={`mailto:${a.email}`}>Email member</a>}</article>)}</div>}
+        </section>
         <section className="mt-8" aria-label="Website and enterprise inquiries">
           <h2 className="font-heading text-xl font-bold text-foreground">Homepage and enterprise inquiries</h2>
           <p className="mt-1 text-sm text-muted-foreground">Free information requests are stored here privately, even if the visitor never signs up or buys a subscription.</p>
