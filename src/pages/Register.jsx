@@ -11,6 +11,7 @@ import GoogleIcon from "@/components/GoogleIcon";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { Capacitor } from "@capacitor/core";
+import { isNativeIOS, stableAppleSubscriptionAccess } from "@/lib/appleSubscriptions";
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -70,6 +71,17 @@ export default function Register() {
     } catch (err) {
       setError(err.message || "Failed to resend code");
     }
+  };
+
+  const restoreExistingAppleAccess = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const access = await stableAppleSubscriptionAccess({ attempts: 4, restore: true });
+      if (access?.active && access?.professional) window.location.href = requestedReturnTo;
+      else setError("No active Apple subscription found. Sign in or create a free account to continue.");
+    } catch { setError("Could not restore purchases. Please try again or contact support."); }
+    finally { setLoading(false); }
   };
 
   const handleGoogle = () => {
@@ -184,6 +196,7 @@ export default function Register() {
         </div>
       )}
 
+      {isNativeIOS() && <Button type="button" variant="outline" className="w-full mb-4" onClick={restoreExistingAppleAccess} disabled={loading}>Restore existing Apple purchase</Button>}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
