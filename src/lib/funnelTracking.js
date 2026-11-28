@@ -60,8 +60,8 @@ function isBotEnvironment() {
  */
 export async function trackFunnelEvent({ page_type, resource_id, resource_name, path, user }) {
   try {
-    if (isBotEnvironment()) return;
-    if (user && !isQualifiedUser(user)) return;
+    if (isBotEnvironment()) return false;
+    if (user && !isQualifiedUser(user)) return false;
 
     const record = {
       user_id: user?.id || "anonymous",
@@ -78,7 +78,9 @@ export async function trackFunnelEvent({ page_type, resource_id, resource_name, 
       viewed_at: new Date().toISOString(),
     };
     await base44.entities.ViewerActivity.create(record);
+    return true;
   } catch {
     // Tracking must never block the user experience.
+    return false;
   }
 }
