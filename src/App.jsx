@@ -1,4 +1,4 @@
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -15,7 +15,7 @@ import PaidAccessGate from './components/PaidAccessGate';
 import AccountProfileGate from './components/AccountProfileGate';
 import MembershipRequiredGate from './components/MembershipRequiredGate';
 import AppLoadingScreen from './components/AppLoadingScreen';
-import { isNativeIOS } from '@/lib/appleSubscriptions';
+import { isNativeIOS, currentAppleSubscriptionAccess } from '@/lib/appleSubscriptions';
 import { isOwner } from '@/lib/ownerAccess';
 import { Capacitor } from '@capacitor/core';
 // Add page imports here
@@ -130,12 +130,22 @@ const RequireAdmin = ({ children }) => {
 const AuthenticatedApp = () => {
   const { user, isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
   const { pathname, search } = useLocation();
-  // Account-first website: legal/help/auth pages remain available. Existing
-  // native store purchases retain their original access and restore flows.
+  // Account-first web and mobile. Legal/help/auth routes stay public.
+  // Verified legacy Apple purchasers can keep using previously paid access.
   const publicAccountPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/privacy', '/terms', '/support', '/account/delete', '/account-deletion'];
   const checkoutParams = new URLSearchParams(search);
   const checkoutReturn = pathname === '/subscribe' && checkoutParams.get('checkout') === 'success' && Boolean(checkoutParams.get('session_id'));
-  const requiresWebAccount = !Capacitor.isNativePlatform() && !publicAccountPaths.includes(pathname) && !checkoutReturn;
+  const nativeIOS = isNativeIOS();
+  const [legacyAppleAccess, setLegacyAppleAccess] = useState({ checked: false, active: false });
+  useEffect(() => {
+    if (!nativeIOS || user?.id || isLoadingAuth || isLoadingPublicSettings) return;
+    let cancelled = false;
+    currentAppleSubscriptionAccess().then((access) => {
+      if (!cancelled) setLegacyAppleAccess({ checked: true, active: Boolean(access?.active && access?.professional) });
+    }).catch(() => { if (!cancelled) setLegacyAppleAccess({ checked: true, active: false }); });
+    return () => { cancelled = true; };
+  }, [nativeIOS, user?.id, isLoadingAuth, isLoadingPublicSettings, pathname]);
+  const requiresAccount = !publicAccountPaths.includes(pathname) && !(checkoutReturn && !Capacitor.isNativePlatform());
   const publicPath = isNativeIOS() || ['/', '/discover', '/search', '/subscribe', '/privacy', '/terms', '/support', '/data-sources', '/sell', '/due-diligence', '/get-started', '/account/delete', '/account-deletion', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/us-geology-map', '/enterprise'].includes(pathname);
   const hideBottomNav = ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent"].includes(pathname);
 
@@ -282,9 +292,10 @@ const AuthenticatedApp = () => {
     }
   }
 
-  if (requiresWebAccount) {
+  if (requiresAccount) {
     if (isLoadingPublicSettings || isLoadingAuth) return <PageLoader />;
-    if (!user?.id) {
+    if (!user?.id && nativeIOS && !legacyAppleAccess.checked) return <PageLoader />;
+    if (!user?.id && !(nativeIOS && legacyAppleAccess.active)) {
       const returnTo = `${pathname}${search || ''}`;
       return <Navigate to={`/register?returnTo=${encodeURIComponent(returnTo)}`} replace />;
     }
