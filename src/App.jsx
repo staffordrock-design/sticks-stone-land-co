@@ -17,6 +17,7 @@ import MembershipRequiredGate from './components/MembershipRequiredGate';
 import AppLoadingScreen from './components/AppLoadingScreen';
 import { isNativeIOS } from '@/lib/appleSubscriptions';
 import { isOwner } from '@/lib/ownerAccess';
+import { Capacitor } from '@capacitor/core';
 // Add page imports here
 const Home = lazy(() => import('./pages/Home'));
 const QuarryMarketplace = lazy(() => import('./pages/QuarryMarketplace'));
@@ -128,7 +129,12 @@ const RequireAdmin = ({ children }) => {
 
 const AuthenticatedApp = () => {
   const { user, isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // Account-first website: legal/help/auth pages remain available. Existing
+  // native store purchases retain their original access and restore flows.
+  const publicAccountPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/privacy', '/terms', '/support', '/account/delete', '/account-deletion'];
+  const checkoutReturn = pathname === '/subscribe' && ['success', 'cancelled'].includes(new URLSearchParams(search).get('checkout'));
+  const requiresWebAccount = !Capacitor.isNativePlatform() && !publicAccountPaths.includes(pathname) && !checkoutReturn;
   const publicPath = isNativeIOS() || ['/', '/discover', '/search', '/subscribe', '/privacy', '/terms', '/support', '/data-sources', '/sell', '/due-diligence', '/get-started', '/account/delete', '/account-deletion', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/us-geology-map', '/enterprise'].includes(pathname);
   const hideBottomNav = ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent"].includes(pathname);
 
@@ -272,6 +278,14 @@ const AuthenticatedApp = () => {
       // Do not globally force Login here. Paid guest web sessions and anonymous
       // App Store subscribers are allowed through their purchase gates, while
       // account-only routes enforce sign-in with RequireSignedIn/RequireAdmin.
+    }
+  }
+
+  if (requiresWebAccount) {
+    if (isLoadingPublicSettings || isLoadingAuth) return <PageLoader />;
+    if (!user?.id) {
+      const returnTo = `${pathname}${search || ''}`;
+      return <Navigate to={`/register?returnTo=${encodeURIComponent(returnTo)}`} replace />;
     }
   }
 
