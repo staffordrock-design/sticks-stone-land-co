@@ -292,10 +292,9 @@ export default function Subscription() {
     if (!productId || (!isIOS && !isAndroid)) return;
     trackSubscriptionAction(user, "subscribe_cta_clicked", isIOS ? "apple" : "google", productId);
     base44.analytics.track({ eventName: "buy_button_clicked", properties: { plan_code: productId, platform: isIOS ? "apple" : "google", user_email: user?.email || "anonymous" } });
-    // Apple StoreKit subscriptions are tied to the Apple ID and must remain
-    // purchasable without forcing an S&S account first. Android still requires
-    // an account so the Google Play purchase can be linked to backend access.
-    if (!user?.id && isAndroid) {
+    // New purchases on both native platforms must be linked to an S&S account.
+    // Previously paid Apple access remains restorable without creating a new account.
+    if (!user?.id) {
       window.location.href = `/login?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`;
       return;
     }
@@ -519,7 +518,7 @@ export default function Subscription() {
           {!active && !trial?.active && (isNative || user?.id) && (
             <a href="#subscription-options" className="mt-5 inline-flex rounded-xl bg-sky-700 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-sky-800">View Membership</a>
           )}
-          {!user?.id && isIOS && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>No S&amp;S account is required on iPhone.</strong> Tap Subscribe below, review Apple&apos;s purchase terms, confirm, and the app unlocks immediately. You can <Link to={`/login?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`} className="font-bold underline">sign in later</Link> only if you want account-based features such as saved opportunities and messages.</div>}
+          {!user?.id && isIOS && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>Already purchased through Apple?</strong> You can restore existing access. <Link to={`/login?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`} className="font-bold underline">Sign in</Link> or create a free account before starting a new subscription.</div>}
           {!user?.id && !isNative && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>Already purchased without an account?</strong> Create a free account or sign in to link your access. New subscriptions require an account.</div>}
           {!user?.id && isAndroid && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>Google Play requires an S&amp;S login to link your subscription.</strong> You can browse public quarry information first; when you subscribe, you will be asked to sign in.</div>}
           {purchaseMessage && <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-muted/30 p-4 text-sm text-foreground">{purchaseMessage}</div>}
