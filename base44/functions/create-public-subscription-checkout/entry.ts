@@ -36,6 +36,8 @@ export default async function(req: Request) {
     const returnTo = cleanReturnTo(return_to);
     if (!plan) return Response.json({ error: 'Invalid plan' }, { status: 400 });
 
+    const authenticatedUser = await createClientFromRequest(req).auth.me().catch(() => null);
+    if (!authenticatedUser?.id || !authenticatedUser?.email) return Response.json({ error: 'Create a free S&S account or sign in before subscribing.' }, { status: 401 });
     const stripeKey = secrets.get('STRIPE_SECRET_KEY');
     // Hosted Stripe Checkout only requires the secret key on the server.
     // Don't reject valid purchases because the optional publishable key is missing.
@@ -62,8 +64,8 @@ export default async function(req: Request) {
       return Response.json({ error: 'Could not determine the app URL for checkout redirect' }, { status: 400 });
     }
     const browserSessionId = String(session_id || '').slice(0, 120);
-    const appUserId = String(user_id || '').slice(0, 120);
-    const appUserEmail = String(user_email || '').includes('@') ? String(user_email).slice(0, 160) : '';
+    const appUserId = String(authenticatedUser.id).slice(0, 120);
+    const appUserEmail = String(authenticatedUser.email).slice(0, 160);
     // Guests type their email before checkout so an unfinished purchase can be recovered.
     const guestEmail = String(guestEmailInput || '').includes('@') ? String(guestEmailInput).slice(0, 160) : '';
     const buyerEmail = appUserEmail || guestEmail;
