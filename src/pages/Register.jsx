@@ -10,6 +10,7 @@ import AuthLayout from "@/components/AuthLayout";
 import GoogleIcon from "@/components/GoogleIcon";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
+import { Capacitor } from "@capacitor/core";
 
 export default function Register() {
   const [email, setEmail] = useState("");
@@ -20,7 +21,7 @@ export default function Register() {
   const [showOtp, setShowOtp] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const requestedReturnTo = safeReturnTo();
-  const postSignupDestination = requestedReturnTo === "/"
+  const postSignupDestination = Capacitor.isNativePlatform() && requestedReturnTo === "/"
     ? "/network?tab=feed&welcome=1"
     : requestedReturnTo;
 
@@ -136,8 +137,8 @@ export default function Register() {
   return (
     <AuthLayout
       icon={UserPlus}
-      title="Create your account"
-      subtitle="Sign up to get started"
+      title="Create your free S&S account"
+      subtitle="Register to explore quarry and property intelligence. No credit card required."
       footer={
         <>
           Already have an account?{" "}
