@@ -397,6 +397,10 @@ export default function Subscription() {
     // Stripe collects the receipt email during secure checkout. Don't block a
     // guest's purchase behind a second email form on our own page.
     // A voluntarily provided email can still be used for checkout recovery.
+    if (!user?.id) {
+      navigate(`/register?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`);
+      return;
+    }
     const buyerEmail = String(user?.email || guestEmail || "").trim();
     if (buyerEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail)) {
       setPurchaseMessage("Please correct the optional email address, or clear it to continue directly to Stripe.");
@@ -516,7 +520,7 @@ export default function Subscription() {
             <a href="#subscription-options" className="mt-5 inline-flex rounded-xl bg-sky-700 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-sky-800">View Membership</a>
           )}
           {!user?.id && isIOS && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>No S&amp;S account is required on iPhone.</strong> Tap Subscribe below, review Apple&apos;s purchase terms, confirm, and the app unlocks immediately. You can <Link to={`/login?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`} className="font-bold underline">sign in later</Link> only if you want account-based features such as saved opportunities and messages.</div>}
-          {!user?.id && !isNative && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>No S&amp;S account is required to buy on the website.</strong> Continue straight to secure checkout. After payment, Full Quarry Intelligence unlocks on this browser; sign in later only if you want account-based features.</div>}
+          {!user?.id && !isNative && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>Already purchased without an account?</strong> Create a free account or sign in to link your access. New subscriptions require an account.</div>}
           {!user?.id && isAndroid && <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950"><strong>Google Play requires an S&amp;S login to link your subscription.</strong> You can browse public quarry information first; when you subscribe, you will be asked to sign in.</div>}
           {purchaseMessage && <div role="status" aria-live="polite" className="mt-5 rounded-xl border border-border bg-muted/30 p-4 text-sm text-foreground">{purchaseMessage}</div>}
           {verificationFailed && checkoutStatus === "success" && <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
@@ -639,7 +643,7 @@ export default function Subscription() {
 
           {!isNative && !active && <div className="mt-8 rounded-2xl border border-stone-300 bg-stone-50 p-5">
             <div className="font-semibold text-foreground">Ready to unlock Full Quarry Intelligence?</div>
-            <p className="mt-1 text-sm text-muted-foreground">Continue above to review the current subscription price and confirm securely. You can buy without creating an S&amp;S account.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Continue above to review the current subscription price and confirm securely. Your subscription is linked to your S&amp;S account.</p>
           </div>}
         </div>
       </div>
