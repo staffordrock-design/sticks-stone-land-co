@@ -189,8 +189,8 @@ requireText('src/App.jsx', [
 ]);
 
 requireText('src/components/BottomNav.jsx', [
-  '{ to: "/search", label: "Map", icon: MapPinned',
-  'const alwaysOpenRoot = tab.to === "/network" || tab.to === "/intelligence";',
+  '{ to: "/", label: "Map", icon: MapPinned',
+  'const alwaysOpenRoot = tab.to === "/" || tab.to === "/network" || tab.to === "/intelligence";',
 ]);
 
 requireText('src/components/QuarryActionBar.jsx', [
