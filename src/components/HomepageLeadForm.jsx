@@ -14,7 +14,8 @@ const INTERESTS = [
 
 const INITIAL_FORM = { name: "", email: "", company: "", phone: "", interest: INTERESTS[0], details: "", website: "" };
 
-export default function HomepageLeadForm({ user }) {
+export default function HomepageLeadForm({ user, source = "Homepage Lead Form" }) {
+  const fromSubscription = source === "Subscription Page";
   const [form, setForm] = useState(INITIAL_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -51,7 +52,7 @@ export default function HomepageLeadForm({ user }) {
         phone: form.phone.trim(),
         interestType: form.interest,
         message: details,
-        source: "Homepage Lead Form",
+        source,
       });
       const data = result?.data || result || {};
       if (data.error || data.success !== true) {
@@ -59,7 +60,7 @@ export default function HomepageLeadForm({ user }) {
       }
       setSubmitted(true);
       try {
-        trackFunnelEvent({ page_type: "lead_capture", resource_id: "homepage_lead_submitted", path: "/", user });
+        trackFunnelEvent({ page_type: "lead_capture", resource_id: fromSubscription ? "subscription_lead_submitted" : "homepage_lead_submitted", path: fromSubscription ? "/subscribe" : "/", user });
       } catch (trackingError) {
         console.warn("Lead saved; optional analytics unavailable", trackingError);
       }
@@ -77,9 +78,9 @@ export default function HomepageLeadForm({ user }) {
           <span className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-sky-800">
             <SearchCheck className="h-4 w-4" /> Free initial inquiry
           </span>
-          <h2 className="mt-4 font-heading text-2xl font-black leading-tight text-slate-950 sm:text-3xl">Looking for a quarry, land, or mineral information?</h2>
+          <h2 className="mt-4 font-heading text-2xl font-black leading-tight text-slate-950 sm:text-3xl">{fromSubscription ? "Not ready to subscribe? Tell us what you need." : "Looking for a quarry, land, or mineral information?"}</h2>
           <p className="mt-3 max-w-xl text-sm leading-6 text-slate-700 sm:text-base">
-            Tell S&amp;S Rock Holdings what you need. Ask about a specific quarry, a property you want to sell, a potential acquisition, or a custom research report.
+            {fromSubscription ? "Ask about a quarry, ownership records, a potential acquisition, or what membership includes. We can follow up about your specific needs." : "Tell S&S Rock Holdings what you need. Ask about a specific quarry, a property you want to sell, a potential acquisition, or a custom research report."}
           </p>
           <p className="mt-3 text-sm font-semibold text-sky-800">No subscription or account required to inquire.</p>
           <p className="mt-5 text-xs leading-5 text-slate-600">Research reports and specialist services may be quoted separately. Sending an inquiry does not place an order.</p>
