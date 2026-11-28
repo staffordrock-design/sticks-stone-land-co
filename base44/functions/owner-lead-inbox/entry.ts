@@ -23,14 +23,17 @@ export default async function(req: Request) {
     const service = client.asServiceRole;
 
     if (body?.action === 'list') {
-      const [quarryLeads, salesLeads] = await Promise.all([
+      const [quarryLeads, salesLeads, accounts] = await Promise.all([
         service.entities.QuarryLeadIntake.list('-created_at', 500),
         service.entities.SalesLead.list('-created_at', 500),
+        service.entities.User.list('-created_date', 500),
       ]);
       return Response.json({
         success: true,
         quarryLeads: Array.isArray(quarryLeads) ? quarryLeads : [],
         salesLeads: Array.isArray(salesLeads) ? salesLeads : [],
+        registeredAccounts: (Array.isArray(accounts) ? accounts : []).filter((a) => a.role !== 'admin' && !OWNER_EMAILS.has(String(a.email || '').toLowerCase())).map((a) => ({ id: a.id, name: a.full_name || a.name || '', email: a.email || '', created_date: a.created_date })),
+        accountsMayBeTruncated: accounts?.length === 500,
       });
     }
 
