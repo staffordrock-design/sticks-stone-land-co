@@ -133,7 +133,8 @@ const AuthenticatedApp = () => {
   // Account-first website: legal/help/auth pages remain available. Existing
   // native store purchases retain their original access and restore flows.
   const publicAccountPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/privacy', '/terms', '/support', '/account/delete', '/account-deletion'];
-  const checkoutReturn = pathname === '/subscribe' && ['success', 'cancelled'].includes(new URLSearchParams(search).get('checkout'));
+  const checkoutParams = new URLSearchParams(search);
+  const checkoutReturn = pathname === '/subscribe' && checkoutParams.get('checkout') === 'success' && Boolean(checkoutParams.get('session_id'));
   const requiresWebAccount = !Capacitor.isNativePlatform() && !publicAccountPaths.includes(pathname) && !checkoutReturn;
   const publicPath = isNativeIOS() || ['/', '/discover', '/search', '/subscribe', '/privacy', '/terms', '/support', '/data-sources', '/sell', '/due-diligence', '/get-started', '/account/delete', '/account-deletion', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/us-geology-map', '/enterprise'].includes(pathname);
   const hideBottomNav = ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent"].includes(pathname);
