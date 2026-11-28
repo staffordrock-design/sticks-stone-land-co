@@ -88,8 +88,8 @@ jobs:
             echo "::error title=TDOT demand missing::The built bundle does not contain the TDOT contract demand summary";
             exit 1;
           }
-          grep -Rqs 'label:"Explore"' dist || grep -Rqs 'label: "Explore"' dist || {
-            echo "::error title=Mobile Explore tab missing::The current app's Explore navigation was not bundled";
+          grep -Rqs 'label:"Discover"' dist || grep -Rqs 'label: "Discover"' dist || {
+            echo "::error title=Mobile Discover tab missing::The current app's Discover navigation was not bundled";
             exit 1;
           }
           grep -Rqs 'label:"Map"' dist || grep -Rqs 'label: "Map"' dist || {
