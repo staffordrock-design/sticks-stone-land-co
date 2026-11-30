@@ -1,23 +1,35 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 
-// Pulls unimproved rural parcels straight from the Tennessee Comptroller's
-// public IMPACT parcel and assessment GIS (no key, no MLS) and files them as
-// LandProperty inventory marked "Public Record". These are research records,
-// never listings: the public roll has no for-sale status.
-const ASSESS_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1/query';
-const PARCEL_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcels/FeatureServer/0/query';
-const SOURCE_NAME = 'Tennessee Comptroller of the Treasury, IMPACT parcel and assessment GIS';
-const SOURCE_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1';
+// Pulls unimproved rural parcels straight from public state parcel and
+// assessment services (no key, no MLS) and files them as LandProperty
+// inventory marked "Public Record". These are research records, never
+// listings: the public rolls carry no for-sale status.
+//
+// Quarry and mineral focus: farmland is never created here. A tract is filed
+// as Mineral Potential when a USGS mineral occurrence is mapped within roughly
+// three miles of it, otherwise as Timber & Hunting acreage.
+const TN_ASSESS_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1/query';
+const TN_PARCEL_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcels/FeatureServer/0/query';
+const NC_PARCEL_URL = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1/query';
 
-const DEFAULT_COUNTIES = [
+const TN_COUNTIES = [
   'POLK', 'BRADLEY', 'MCMINN', 'MONROE', 'MEIGS', 'RHEA', 'BLEDSOE', 'CUMBERLAND',
   'FENTRESS', 'SCOTT', 'MORGAN', 'FRANKLIN', 'LINCOLN', 'GILES', 'LAWRENCE', 'WAYNE',
   'PERRY', 'HICKMAN',
 ];
 
-async function arcgis(url, params) {
+const NC_COUNTIES = [
+  'Polk', 'Rutherford', 'McDowell', 'Mitchell', 'Avery', 'Burke', 'Cleveland',
+  'Lincoln', 'Gaston', 'Jackson', 'Haywood', 'Madison', 'Yancey', 'Transylvania',
+  'Macon', 'Clay', 'Cherokee', 'Graham', 'Swain', 'Henderson',
+];
+
+// ~1.4 mile grid cell; checked with its neighbours for a ~3 mile screen.
+const MINERAL_CELL_DEGREES = 0.02;
+
+async function arcgis(url, params, timeoutMs = 30000) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`, {
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`Public parcel service returned ${response.status}`);
   const data = await response.json();
@@ -52,14 +64,6 @@ function centroid(geometry) {
   return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
 }
 
-// The public roll carries no land-use class, so type is screened from tract
-// size and appraised land value per acre. Disclosed on every record.
-function classify(acres, landValue) {
-  const perAcre = acres > 0 && landValue > 0 ? landValue / acres : null;
-  if (acres >= 100 && (perAcre === null || perAcre < 2500)) return 'Timber & Hunting';
-  return 'Farm & Ranch';
-}
-
 // State forests, parks, and state or federal holdings never come up for sale,
 // so they are kept off the land map instead of padding the inventory.
 function isGovernmentOwner(name) {
@@ -70,49 +74,295 @@ function isGovernmentOwner(name) {
     || /\bSTATE$/.test(owner);
 }
 
-function buildRecord(row, point, link) {
-  const acres = Math.round(Number(row.CALC_ACRE) || 0);
-  const landValue = Number(row.LANDVAL) || 0;
-  const taxYear = Number(row.TAXYR) || null;
-  const propertyType = classify(acres, landValue);
-  const county = countyLabel(row.COUNTY);
-  const location = String(row.ADDRESS || '').trim();
-  const owner = String(row.OWNER || '').trim();
+// Grid of recorded USGS mineral occurrences so each parcel can be screened for
+// a nearby deposit without a spatial database.
+async function loadMineralCells(base44, state) {
+  const cells = new Set();
+  let cursor = null;
+  for (let page = 0; page < 12; page += 1) {
+    const response = await base44.asServiceRole.entities.USGSMineralOccurrence.filter(
+      { occurrence_state: state },
+      { limit: 500, ...(cursor ? { cursor } : {}) }
+    );
+    for (const occurrence of response?.items || []) {
+      const lat = Number(occurrence.latitude);
+      const lng = Number(occurrence.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      cells.add(`${Math.round(lat / MINERAL_CELL_DEGREES)}:${Math.round(lng / MINERAL_CELL_DEGREES)}`);
+    }
+    if (!response?.has_more) break;
+    cursor = response.next_cursor;
+  }
+  return cells;
+}
+
+function nearMineral(point, cells) {
+  if (!cells.size) return false;
+  const y = Math.round(point.lat / MINERAL_CELL_DEGREES);
+  const x = Math.round(point.lng / MINERAL_CELL_DEGREES);
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (cells.has(`${y + dy}:${x + dx}`)) return true;
+    }
+  }
+  return false;
+}
+
+const STATE_CONFIG = {
+  TN: {
+    name: 'Tennessee',
+    counties: TN_COUNTIES,
+    sourceName: 'Tennessee Comptroller of the Treasury, IMPACT parcel and assessment GIS',
+    sourceUrl: 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1',
+    geometryBatch: 40,
+    async fetchCandidates({ county, minAcres, maxAcres, perCounty }) {
+      const data = await arcgis(TN_ASSESS_URL, {
+        f: 'json',
+        where: `CALC_ACRE >= ${minAcres} AND CALC_ACRE <= ${maxAcres} AND IMPVAL = 0 AND COUNTY = '${county.replace(/'/g, "''")}'`,
+        outFields: 'GISLINK,PARCELID,OWNER,ADDRESS,COUNTY,CALC_ACRE,LANDVAL,TAXYR',
+        returnGeometry: 'false',
+        orderByFields: 'CALC_ACRE DESC',
+        resultRecordCount: String(perCounty),
+      });
+      return (data?.features || []).map((feature) => {
+        const row = feature?.attributes || {};
+        return {
+          parcelId: String(row.GISLINK || '').trim(),
+          county: countyLabel(row.COUNTY),
+          acres: Math.round(Number(row.CALC_ACRE) || 0),
+          landValue: Number(row.LANDVAL) || 0,
+          taxYear: Number(row.TAXYR) || null,
+          owner: String(row.OWNER || '').trim(),
+          address: String(row.ADDRESS || '').trim(),
+        };
+      });
+    },
+    async fetchGeometry(rows) {
+      const where = rows.map((row) => `'${row.parcelId.replace(/'/g, "''")}'`).join(',');
+      const data = await arcgis(TN_PARCEL_URL, {
+        f: 'json',
+        where: `GISLINK IN (${where})`,
+        outFields: 'GISLINK',
+        returnGeometry: 'true',
+        outSR: '4326',
+        resultRecordCount: '100',
+      });
+      const points = new Map();
+      for (const feature of data?.features || []) {
+        const id = String(feature?.attributes?.GISLINK || '').trim();
+        const point = centroid(feature?.geometry);
+        if (id && point) points.set(id, point);
+      }
+      return points;
+    },
+  },
+  NC: {
+    name: 'North Carolina',
+    counties: NC_COUNTIES,
+    sourceName: 'NC OneMap statewide parcel dataset (county assessor records)',
+    sourceUrl: 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1',
+    geometryBatch: 25,
+    async fetchCandidates({ county, minAcres, maxAcres, perCounty }) {
+      const data = await arcgis(NC_PARCEL_URL, {
+        f: 'json',
+        where: `gisacres >= ${minAcres} AND gisacres <= ${maxAcres} AND cntyname = '${county.replace(/'/g, "''")}'`,
+        outFields: 'objectid,parno,ownname,cntyname,gisacres,landval,siteadd,scity',
+        returnGeometry: 'false',
+        orderByFields: 'gisacres DESC',
+        resultRecordCount: String(perCounty),
+      }, 40000);
+      return (data?.features || []).map((feature) => {
+        const row = feature?.attributes || {};
+        return {
+          parcelId: String(row.parno || '').trim(),
+          objectId: row.objectid,
+          county: String(row.cntyname || county).trim(),
+          acres: Math.round(Number(row.gisacres) || 0),
+          landValue: Number(row.landval) || 0,
+          taxYear: null,
+          owner: String(row.ownname || '').trim(),
+          address: [row.siteadd, row.scity].filter(Boolean).join(', '),
+        };
+      });
+    },
+    async fetchGeometry(rows) {
+      const ids = rows.map((row) => Number(row.objectId)).filter((id) => Number.isFinite(id));
+      if (!ids.length) return new Map();
+      const data = await arcgis(NC_PARCEL_URL, {
+        f: 'json',
+        where: `objectid IN (${ids.join(',')})`,
+        outFields: 'objectid,parno',
+        returnGeometry: 'true',
+        outSR: '4326',
+        resultRecordCount: '60',
+      }, 45000);
+      const points = new Map();
+      for (const feature of data?.features || []) {
+        const id = String(feature?.attributes?.parno || '').trim();
+        const point = centroid(feature?.geometry);
+        if (id && point) points.set(id, point);
+      }
+      return points;
+    },
+  },
+};
+
+function buildRecord({ state, config, candidate, point, mineralNear }) {
+  const acres = candidate.acres;
+  const landValue = candidate.landValue;
+  const county = candidate.county;
+  const mineralNote = mineralNear
+    ? 'A recorded USGS mineral occurrence is mapped within about three miles of the tract center. That is a screening signal only, not a reserve, a grade, or a mineral-rights claim.'
+    : 'No USGS mineral occurrence is mapped within about three miles of the tract center.';
 
   const description = [
-    `Public parcel record from the ${SOURCE_NAME}.`,
-    `${acres.toLocaleString()} unimproved acres in ${county} County, Tennessee.`,
-    location ? `Location on record: ${location}.` : '',
+    `Public parcel record from the ${config.sourceName}.`,
+    `${acres.toLocaleString()} unimproved acres in ${county} County, ${config.name}.`,
+    candidate.address ? `Location on record: ${candidate.address}.` : '',
     landValue > 0
-      ? `Appraised land value $${landValue.toLocaleString()}${taxYear ? ` for tax year ${taxYear}` : ''}.`
+      ? `Appraised land value $${landValue.toLocaleString()}${candidate.taxYear ? ` for tax year ${candidate.taxYear}` : ''}.`
       : '',
-    'Land use is not stated in the public record, so the property type shown is screened from tract size and appraised land value.',
+    mineralNote,
+    'Land use is not stated in the public record, so the property type shown is screened from tract size and mapped mineral occurrences.',
     'This tract is not listed for sale.',
   ].filter(Boolean).join(' ');
 
   return {
-    title: `${acres.toLocaleString()}-Acre Unimproved Tract, ${county} County`,
-    property_type: propertyType,
+    title: `${acres.toLocaleString()}-Acre Unimproved Tract, ${county} County, ${state}`,
+    property_type: mineralNear ? 'Mineral Potential' : 'Timber & Hunting',
     status: 'Public Record',
-    state: 'TN',
+    state,
     county,
     acreage: acres,
     latitude: point.lat,
     longitude: point.lng,
-    parcel_id: link,
-    ...(owner ? { owner_name: owner } : {}),
+    parcel_id: candidate.parcelId,
+    ...(candidate.owner ? { owner_name: candidate.owner } : {}),
     description,
-    features: ['Public record', 'Unimproved land', 'Not for sale'],
-    use_types: propertyType === 'Timber & Hunting'
-      ? ['Timber', 'Hunting', 'Recreational']
-      : ['Pasture', 'Farm', 'Homestead'],
+    features: [
+      'Public record',
+      'Unimproved land',
+      'Not for sale',
+      ...(mineralNear ? ['Near recorded mineral occurrence'] : []),
+    ],
+    use_types: mineralNear ? ['Mineral', 'Timber', 'Hunting'] : ['Timber', 'Hunting', 'Recreational'],
     mineral_rights: 'Unknown',
-    listing_source: SOURCE_NAME,
-    source_url: SOURCE_URL,
+    listing_source: config.sourceName,
+    source_url: config.sourceUrl,
     is_example: false,
   };
 }
 
+async function syncState({ base44, state, minAcres, maxAcres, perCounty, countiesOverride, errors }) {
+  const config = STATE_CONFIG[state];
+  const counties = countiesOverride?.length ? countiesOverride : config.counties;
+
+  const candidates = new Map();
+  for (const county of counties) {
+    try {
+      const rows = await config.fetchCandidates({ county, minAcres, maxAcres, perCounty });
+      for (const row of rows) {
+        if (!row.parcelId || isGovernmentOwner(row.owner)) continue;
+        if (!candidates.has(row.parcelId)) candidates.set(row.parcelId, row);
+      }
+    } catch (error) {
+      errors.push({ state, county, error: error.message });
+    }
+  }
+
+  if (!candidates.size) return { created: 0, counties_checked: counties.length };
+
+  const ids = Array.from(candidates.keys());
+  const existingLinks = new Set();
+  for (let index = 0; index < ids.length; index += 200) {
+    const chunk = ids.slice(index, index + 200);
+    const page = await base44.asServiceRole.entities.LandProperty.filter(
+      { state, parcel_id: { $in: chunk } },
+      { limit: 200 }
+    );
+    for (const record of page?.items || []) {
+      if (record.parcel_id) existingLinks.add(String(record.parcel_id));
+    }
+  }
+
+  const pending = ids
+    .filter((id) => !existingLinks.has(id))
+    .map((id) => candidates.get(id));
+
+  const points = new Map();
+  for (let index = 0; index < pending.length; index += config.geometryBatch) {
+    const chunk = pending.slice(index, index + config.geometryBatch);
+    try {
+      const found = await config.fetchGeometry(chunk);
+      for (const [id, point] of found) points.set(id, point);
+    } catch (error) {
+      errors.push({ state, step: 'geometry', error: error.message });
+    }
+  }
+
+  const cells = await loadMineralCells(base44, state).catch((error) => {
+    errors.push({ state, step: 'minerals', error: error.message });
+    return new Set();
+  });
+
+  const records = [];
+  let skippedNoGeometry = 0;
+  for (const candidate of pending) {
+    const point = points.get(candidate.parcelId);
+    if (!point) {
+      skippedNoGeometry += 1;
+      continue;
+    }
+    records.push(buildRecord({
+      state,
+      config,
+      candidate,
+      point,
+      mineralNear: nearMineral(point, cells),
+    }));
+  }
+
+  let created = 0;
+  for (let index = 0; index < records.length; index += 50) {
+    const batch = records.slice(index, index + 50);
+    await base44.asServiceRole.entities.LandProperty.bulkCreate(batch);
+    created += batch.length;
+  }
+
+  // Existing public-record tracts are re-screened so the map stays mineral-led
+  // as new occurrences are added.
+  let reclassified = 0;
+  if (cells.size) {
+    const page = await base44.asServiceRole.entities.LandProperty.filter(
+      { state, status: 'Public Record' },
+      { limit: 500 }
+    );
+    const updates = [];
+    for (const record of page?.items || []) {
+      if (record.is_example) continue;
+      const lat = Number(record.latitude);
+      const lng = Number(record.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const want = nearMineral({ lat, lng }, cells) ? 'Mineral Potential' : 'Timber & Hunting';
+      if (record.property_type !== want) updates.push({ id: record.id, property_type: want });
+    }
+    for (let index = 0; index < updates.length; index += 200) {
+      await base44.asServiceRole.entities.LandProperty.bulkUpdate(updates.slice(index, index + 200));
+    }
+    reclassified = updates.length;
+  }
+
+  return {
+    created,
+    skipped_existing: existingLinks.size,
+    skipped_no_geometry: skippedNoGeometry,
+    reclassified,
+    counties_checked: counties.length,
+    mineral_points_indexed: cells.size,
+  };
+}
+
+// Runs one state at a time so a slow state service cannot block the others.
 export default async function (req) {
   try {
     const base44 = createClientFromRequest(req);
@@ -121,102 +371,36 @@ export default async function (req) {
     if (user.role !== 'admin') return Response.json({ error: 'Forbidden' }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));
-    const counties = Array.isArray(body?.counties) && body.counties.length
-      ? body.counties.map((county) => String(county).toUpperCase().trim()).filter(Boolean).slice(0, 30)
-      : DEFAULT_COUNTIES;
+    const requestedStates = Array.isArray(body?.states) && body.states.length
+      ? body.states.map((state) => String(state).toUpperCase().trim())
+      : Object.keys(STATE_CONFIG);
+    const states = requestedStates.filter((state) => STATE_CONFIG[state]);
+    if (!states.length) return Response.json({ error: 'No supported state requested' }, { status: 400 });
+
     const minAcres = Number(body?.min_acres) > 0 ? Number(body.min_acres) : 40;
-    // Farm and hunting tracts live in a workable band. Without a ceiling the
-    // roll's largest holdings (tens of thousands of acres) dominate the map.
+    // Without a ceiling the rolls' largest holdings (tens of thousands of acres)
+    // dominate the map.
     const maxAcres = Number(body?.max_acres) > 0 ? Number(body.max_acres) : 2000;
-    const perCounty = Math.min(Math.max(Number(body?.per_county) || 10, 1), 25);
+    const perCounty = Math.min(Math.max(Number(body?.per_county) || 8, 1), 25);
+    const countiesOverride = Array.isArray(body?.counties) && body.counties.length
+      ? body.counties.map((county) => String(county).trim()).filter(Boolean).slice(0, 30)
+      : null;
 
-    const candidates = new Map();
     const errors = [];
-
-    for (const county of counties) {
-      try {
-        const data = await arcgis(ASSESS_URL, {
-          f: 'json',
-          where: `CALC_ACRE >= ${minAcres} AND CALC_ACRE <= ${maxAcres} AND IMPVAL = 0 AND COUNTY = '${county.replace(/'/g, "''")}'`,
-          outFields: 'GISLINK,PARCELID,OWNER,ADDRESS,COUNTY,CALC_ACRE,LANDVAL,IMPVAL,APPRAISAL,TAXYR',
-          returnGeometry: 'false',
-          orderByFields: 'CALC_ACRE DESC',
-          resultRecordCount: String(perCounty),
-        });
-        for (const feature of data?.features || []) {
-          const row = feature?.attributes || {};
-          if (isGovernmentOwner(row.OWNER)) continue;
-          const link = String(row.GISLINK || '').trim();
-          if (link && !candidates.has(link)) candidates.set(link, row);
-        }
-      } catch (error) {
-        errors.push({ county, error: error.message });
-      }
+    const results = {};
+    for (const state of states) {
+      results[state] = await syncState({
+        base44,
+        state,
+        minAcres,
+        maxAcres,
+        perCounty,
+        countiesOverride,
+        errors,
+      });
     }
 
-    if (!candidates.size) {
-      return Response.json({ created: 0, counties_checked: counties.length, errors });
-    }
-
-    const links = Array.from(candidates.keys());
-    const existing = await base44.asServiceRole.entities.LandProperty.filter(
-      { parcel_id: { $in: links.slice(0, 500) } },
-      { limit: 500 }
-    );
-    const existingLinks = new Set(
-      (existing?.items || []).map((record) => String(record.parcel_id || '')).filter(Boolean)
-    );
-    const pending = links.filter((link) => !existingLinks.has(link));
-
-    const geometryByLink = new Map();
-    for (let index = 0; index < pending.length; index += 40) {
-      const chunk = pending.slice(index, index + 40);
-      const where = chunk.map((link) => `'${link.replace(/'/g, "''")}'`).join(',');
-      try {
-        const data = await arcgis(PARCEL_URL, {
-          f: 'json',
-          where: `GISLINK IN (${where})`,
-          outFields: 'GISLINK',
-          returnGeometry: 'true',
-          outSR: '4326',
-          resultRecordCount: '100',
-        });
-        for (const feature of data?.features || []) {
-          const link = String(feature?.attributes?.GISLINK || '').trim();
-          const point = centroid(feature?.geometry);
-          if (link && point) geometryByLink.set(link, point);
-        }
-      } catch (error) {
-        errors.push({ county: 'geometry', error: error.message });
-      }
-    }
-
-    const records = [];
-    let skippedNoGeometry = 0;
-    for (const [link, row] of candidates) {
-      if (existingLinks.has(link)) continue;
-      const point = geometryByLink.get(link);
-      if (!point) {
-        skippedNoGeometry += 1;
-        continue;
-      }
-      records.push(buildRecord(row, point, link));
-    }
-
-    let created = 0;
-    for (let index = 0; index < records.length; index += 50) {
-      const batch = records.slice(index, index + 50);
-      await base44.asServiceRole.entities.LandProperty.bulkCreate(batch);
-      created += batch.length;
-    }
-
-    return Response.json({
-      created,
-      skipped_existing: existingLinks.size,
-      skipped_no_geometry: skippedNoGeometry,
-      counties_checked: counties.length,
-      errors,
-    });
+    return Response.json({ ...results, errors });
   } catch (error) {
     console.error('sync-public-land-parcels failed', error);
     return Response.json({ error: error.message }, { status: 500 });

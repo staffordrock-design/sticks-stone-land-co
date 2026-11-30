@@ -3,17 +3,15 @@
 // the results list, the map card and the detail page all agree.
 
 export const LAND_TYPES = [
-  { value: "Farm & Ranch", filter: "farm", label: "Farms & ranches", short: "Farm" },
-  { value: "Timber & Hunting", filter: "timber", label: "Timber & hunting", short: "Timber" },
   { value: "Mineral Potential", filter: "mineral", label: "Mineral potential", short: "Minerals" },
+  { value: "Timber & Hunting", filter: "timber", label: "Timber & hunting", short: "Timber" },
 ];
 
 export const PROPERTY_FILTERS = [
   { id: "all", label: "All land" },
   { id: "quarry", label: "Quarries" },
-  { id: "farm", label: "Farms & ranches" },
-  { id: "timber", label: "Timber & hunting" },
   { id: "mineral", label: "Mineral potential" },
+  { id: "timber", label: "Timber & hunting" },
 ];
 
 const TYPE_STYLES = {
