@@ -36,7 +36,11 @@ export default function LandPropertyCard({ property, onClose }) {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-200">
-                {property.is_example ? "Example land listing" : "Land for sale"}
+                {property.is_example
+                  ? "Example land listing"
+                  : property.status === "Public Record"
+                    ? "Public record, not for sale"
+                    : "Land for sale"}
               </p>
               <h2 className="mt-1 line-clamp-2 text-lg font-extrabold leading-6">{property.title}</h2>
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-300">
@@ -68,7 +72,10 @@ export default function LandPropertyCard({ property, onClose }) {
 
         <div className="px-4 py-3">
           <dl className="grid grid-cols-2 gap-x-3 gap-y-3">
-            <Fact label="Asking price" value={price || "Call for price"} />
+            <Fact
+              label="Asking price"
+              value={price || (property.status === "Public Record" ? "Not listed for sale" : "Call for price")}
+            />
             <Fact label="Per acre" value={perAcre} />
             <Fact label="Acreage" value={acres} />
             <Fact label="Mineral rights" value={property.mineral_rights} />
@@ -93,10 +100,13 @@ export default function LandPropertyCard({ property, onClose }) {
           to={"/land/" + property.id}
           className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-900"
         >
-          View listing <ArrowUpRight className="h-4 w-4" />
+          {property.status === "Public Record" ? "View parcel record" : "View listing"}{" "}
+          <ArrowUpRight className="h-4 w-4" />
         </Link>
         <p className="mt-2 text-[10px] leading-4 text-slate-500">
-          Seller-supplied listing. Acreage, price and rights should be verified before purchase.
+          {property.status === "Public Record"
+            ? "Public parcel record from the county assessment roll. Not listed for sale; acreage and appraisal should be verified."
+            : "Seller-supplied listing. Acreage, price and rights should be verified before purchase."}
         </p>
       </div>
     </section>

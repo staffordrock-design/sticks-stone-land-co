@@ -27,6 +27,7 @@ const STATUS_STYLES = {
   "Under Contract": "bg-amber-600 text-white",
   "Available for Lease": "bg-blue-700 text-white",
   Sold: "bg-slate-600 text-white",
+  "Public Record": "bg-slate-700 text-white",
 };
 
 export function landTypeStyle(propertyType) {

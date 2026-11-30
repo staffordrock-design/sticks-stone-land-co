@@ -113,7 +113,9 @@ export default function LandPropertyDetail() {
         <div className="mt-6 flex flex-wrap items-end gap-6 rounded-2xl border border-border bg-card p-5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Asking price</p>
-            <p className="font-heading text-2xl font-bold text-foreground">{price || "Call for price"}</p>
+            <p className="font-heading text-2xl font-bold text-foreground">
+              {price || (property.status === "Public Record" ? "Not listed for sale" : "Call for price")}
+            </p>
           </div>
           {perAcre && (
             <div>
@@ -171,9 +173,13 @@ export default function LandPropertyDetail() {
         )}
 
         <section className="mt-10 rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
-          <h2 className="font-heading text-lg font-bold text-emerald-950">Interested in this property?</h2>
+          <h2 className="font-heading text-lg font-bold text-emerald-950">
+            {property.status === "Public Record" ? "Ask about this parcel" : "Interested in this property?"}
+          </h2>
           <p className="mt-1 text-sm text-emerald-900">
-            S&amp;S Rock Holdings handles questions, showings and offers for every land listing on the marketplace.
+            {property.status === "Public Record"
+              ? "This tract is not listed for sale. S&S Rock Holdings can research the parcel, its recorded owner and mineral position on request."
+              : "S&S Rock Holdings handles questions, showings and offers for every land listing on the marketplace."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Link to="/due-diligence" className="inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-900">
@@ -191,7 +197,9 @@ export default function LandPropertyDetail() {
           {acres && <span className="inline-flex items-center gap-1.5"><Ruler className="h-3.5 w-3.5" />{acres}</span>}
         </div>
         <p className="mt-4 text-xs leading-5 text-muted-foreground">
-          Listing information is supplied by the seller and organized by S&amp;S Rock Holdings. Acreage, boundary, price, mineral rights and access should be independently verified before purchase.
+          {property.status === "Public Record"
+            ? "Acreage, appraisal and location come from the county assessment roll and are shown for research only. This parcel is not offered for sale and should be independently verified before use."
+            : "Listing information is supplied by the seller and organized by S&S Rock Holdings. Acreage, boundary, price, mineral rights and access should be independently verified before purchase."}
         </p>
       </main>
     </div>

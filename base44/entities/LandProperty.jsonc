@@ -21,9 +21,11 @@
         "For Sale",
         "Under Contract",
         "Available for Lease",
-        "Sold"
+        "Sold",
+        "Public Record"
       ],
-      "default": "For Sale"
+      "default": "For Sale",
+      "description": "Public Record marks a parcel taken from a county assessment roll. It is inventory for research only and is never an offer for sale."
     },
     "state": {
       "type": "string"
@@ -92,6 +94,21 @@
       "items": {
         "type": "string",
         "format": "uri"
+      }
+    },
+    "parcel_id": {
+      "type": "string",
+      "description": "County/state parcel identifier (GISLINK) for records pulled from a public assessment roll. Used to keep re-runs from duplicating parcels."
+    },
+    "owner_name": {
+      "type": "string",
+      "description": "Recorded owner from the county assessment roll.",
+      "rls": {
+        "read": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
       }
     },
     "contact_name": {
