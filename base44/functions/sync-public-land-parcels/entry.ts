@@ -60,6 +60,16 @@ function classify(acres, landValue) {
   return 'Farm & Ranch';
 }
 
+// State forests, parks, and state or federal holdings never come up for sale,
+// so they are kept off the land map instead of padding the inventory.
+function isGovernmentOwner(name) {
+  const owner = String(name || '').trim().toUpperCase();
+  if (!owner) return false;
+  return /^(STATE OF|TENN(ESSEE)? STATE OF|UNITED STATES|USA\b)/.test(owner)
+    || /\bSTATE (FOREST|PARK)\b/.test(owner)
+    || /\bSTATE$/.test(owner);
+}
+
 function buildRecord(row, point, link) {
   const acres = Math.round(Number(row.CALC_ACRE) || 0);
   const landValue = Number(row.LANDVAL) || 0;
@@ -135,6 +145,7 @@ export default async function (req) {
         });
         for (const feature of data?.features || []) {
           const row = feature?.attributes || {};
+          if (isGovernmentOwner(row.OWNER)) continue;
           const link = String(row.GISLINK || '').trim();
           if (link && !candidates.has(link)) candidates.set(link, row);
         }
