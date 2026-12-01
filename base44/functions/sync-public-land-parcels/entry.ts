@@ -192,7 +192,8 @@ const STATE_CONFIG = {
     counties: NC_COUNTIES,
     sourceName: 'NC OneMap statewide parcel dataset (county assessor records)',
     sourceUrl: 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1',
-    geometryBatch: 25,
+    // Small geometry batches: NC OneMap times out on larger polygon requests.
+    geometryBatch: 8,
     async fetchCandidates({ county, minAcres, maxAcres, perCounty }) {
       const data = await arcgis(NC_PARCEL_URL, {
         f: 'json',
