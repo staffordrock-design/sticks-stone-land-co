@@ -14,6 +14,7 @@ const STATE_BOUNDS: Record<string, { minLat: number; maxLat: number; minLng: num
   SC: { minLat: 31.9, maxLat: 35.3, minLng: -83.5, maxLng: -78.3, name: "South Carolina" },
   FL: { minLat: 24.2, maxLat: 31.2, minLng: -87.8, maxLng: -79.7, name: "Florida" },
   MS: { minLat: 30.0, maxLat: 35.2, minLng: -91.8, maxLng: -87.9, name: "Mississippi" },
+  VA: { minLat: 36.4, maxLat: 39.6, minLng: -83.8, maxLng: -75.1, name: "Virginia" },
 };
 
 export default async function (req: Request) {

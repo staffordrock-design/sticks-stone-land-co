@@ -11,6 +11,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 const TN_ASSESS_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1/query';
 const TN_PARCEL_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcels/FeatureServer/0/query';
 const NC_PARCEL_URL = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1/query';
+const VA_PARCEL_URL = 'https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VA_Base_Layers/VA_Parcels/FeatureServer/0/query';
 
 const TN_COUNTIES = [
   'POLK', 'BRADLEY', 'MCMINN', 'MONROE', 'MEIGS', 'RHEA', 'BLEDSOE', 'CUMBERLAND',
@@ -22,6 +23,20 @@ const NC_COUNTIES = [
   'Polk', 'Rutherford', 'McDowell', 'Mitchell', 'Avery', 'Burke', 'Cleveland',
   'Lincoln', 'Gaston', 'Jackson', 'Haywood', 'Madison', 'Yancey', 'Transylvania',
   'Macon', 'Clay', 'Cherokee', 'Graham', 'Swain', 'Henderson',
+];
+
+// Rural Virginia counties with recorded mineral occurrences (Piedmont gold and
+// slate belt, Blue Ridge, and the southwest Virginia coalfields).
+const VA_COUNTIES = [
+  'Buckingham County', 'Pittsylvania County', 'Halifax County', 'Louisa County',
+  'Cumberland County', 'Amelia County', 'Appomattox County', 'Charlotte County',
+  'Prince Edward County', 'Lunenburg County', 'Mecklenburg County', 'Brunswick County',
+  'Dinwiddie County', 'Sussex County', 'Orange County', 'Culpeper County',
+  'Fauquier County', 'Shenandoah County', 'Rockingham County', 'Augusta County',
+  'Bath County', 'Highland County', 'Alleghany County', 'Botetourt County',
+  'Rockbridge County', 'Franklin County', 'Patrick County', 'Wythe County',
+  'Bland County', 'Tazewell County', 'Buchanan County', 'Dickenson County',
+  'Wise County', 'Scott County', 'Lee County', 'Russell County', 'Smyth County',
 ];
 
 // ~1.4 mile grid cell; checked with its neighbours for a ~3 mile screen.
@@ -62,6 +77,22 @@ function centroid(geometry) {
   }
   if (!Number.isFinite(minLat) || !Number.isFinite(minLng)) return null;
   return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+}
+
+// Parcel acreage measured from the WGS84 ring, for rolls that publish geometry
+// but no acreage field (Virginia).
+function ringAcres(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return 0;
+  const R = 6378137;
+  let total = 0;
+  for (let index = 0; index < ring.length; index += 1) {
+    const [lng1, lat1] = ring[index];
+    const [lng2, lat2] = ring[(index + 1) % ring.length];
+    if (![lng1, lat1, lng2, lat2].every(Number.isFinite)) return 0;
+    total += ((lng2 - lng1) * Math.PI / 180)
+      * (2 + Math.sin(lat1 * Math.PI / 180) + Math.sin(lat2 * Math.PI / 180));
+  }
+  return Math.abs(total * R * R / 2) / 4046.8564224;
 }
 
 // State forests, parks, and state or federal holdings never come up for sale,
@@ -205,6 +236,51 @@ const STATE_CONFIG = {
       return points;
     },
   },
+  VA: {
+    name: 'Virginia',
+    counties: VA_COUNTIES,
+    sourceName: 'Virginia Geographic Information Network (VGIN) statewide parcel layer',
+    sourceUrl: 'https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VA_Base_Layers/VA_Parcels/FeatureServer/0',
+    // The VGIN layer publishes geometry only: no owner, no acreage field. The
+    // geometry comes back with the candidate query so acreage is measured from
+    // the parcel ring and nothing extra has to be fetched.
+    geometryBatch: 0,
+    async fetchCandidates({ county, minAcres, maxAcres, perCounty }) {
+      // Shape__Area is Web Mercator square metres, inflated by latitude, so the
+      // band is widened and the true acreage is measured from the ring.
+      const minArea = Math.round(minAcres * 4046.86 * 1.3);
+      const maxArea = Math.round(maxAcres * 4046.86 * 1.9);
+      const data = await arcgis(VA_PARCEL_URL, {
+        f: 'json',
+        where: `LOCALITY = '${county.replace(/'/g, "''")}' AND Shape__Area >= ${minArea} AND Shape__Area <= ${maxArea}`,
+        outFields: 'OBJECTID,PARCELID,LOCALITY',
+        returnGeometry: 'true',
+        outSR: '4326',
+        orderByFields: 'Shape__Area DESC',
+        resultRecordCount: String(perCounty),
+      }, 45000);
+      return (data?.features || []).map((feature) => {
+        const row = feature?.attributes || {};
+        const point = centroid(feature?.geometry);
+        const acres = Math.round(ringAcres(feature?.geometry?.rings?.[0]));
+        if (!point || !acres || acres < minAcres || acres > maxAcres) return null;
+        return {
+          parcelId: String(row.PARCELID || `VA-${row.OBJECTID}`).trim(),
+          objectId: row.OBJECTID,
+          county: String(row.LOCALITY || county).replace(/ (County|City|Town)$/i, '').trim(),
+          acres,
+          landValue: 0,
+          taxYear: null,
+          owner: '',
+          address: '',
+          point,
+        };
+      }).filter(Boolean);
+    },
+    async fetchGeometry() {
+      return new Map();
+    },
+  },
 };
 
 function buildRecord({ state, config, candidate, point, mineralNear }) {
@@ -290,8 +366,9 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
     .map((id) => candidates.get(id));
 
   const points = new Map();
-  for (let index = 0; index < pending.length; index += config.geometryBatch) {
-    const chunk = pending.slice(index, index + config.geometryBatch);
+  const geometryBatch = Number(config.geometryBatch) || 0;
+  for (let index = 0; index < pending.length && geometryBatch > 0; index += geometryBatch) {
+    const chunk = pending.slice(index, index + geometryBatch);
     try {
       const found = await config.fetchGeometry(chunk);
       for (const [id, point] of found) points.set(id, point);
@@ -308,7 +385,7 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
   const records = [];
   let skippedNoGeometry = 0;
   for (const candidate of pending) {
-    const point = points.get(candidate.parcelId);
+    const point = candidate.point || points.get(candidate.parcelId);
     if (!point) {
       skippedNoGeometry += 1;
       continue;

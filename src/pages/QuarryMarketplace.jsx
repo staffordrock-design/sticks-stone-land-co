@@ -23,7 +23,7 @@ import { statusGroup } from "@/lib/quarryStatus";
 import LandPropertyCard from "@/components/land/LandPropertyCard";
 import { PROPERTY_FILTERS, landFilterFor, toLandRecord } from "@/lib/landTypes";
 
-const STATES = ["TN", "GA", "AL", "KY", "NC", "SC", "FL", "MS"];
+const STATES = ["TN", "NC", "VA", "GA", "AL", "KY", "SC", "FL", "MS"];
 const STATUSES = ["All", "Active", "Inactive / Idled", "Historical / Abandoned", "New / Potential"];
 const BASEMAPS = [
   { id: "street", label: "Street", Icon: MapIcon },
