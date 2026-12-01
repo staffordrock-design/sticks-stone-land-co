@@ -12,6 +12,15 @@ const TN_ASSESS_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parc
 const TN_PARCEL_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcels/FeatureServer/0/query';
 const NC_PARCEL_URL = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1/query';
 const VA_PARCEL_URL = 'https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VA_Base_Layers/VA_Parcels/FeatureServer/0/query';
+const AL_PARCEL_URL = 'https://services6.arcgis.com/VUsVQlvugJlIRS3I/arcgis/rest/services/Alabama_Parcel_Data/FeatureServer';
+
+// Alabama county parcel layers in the statewide compilation, keyed by county.
+// Only counties present in that compilation can be pulled.
+const AL_COUNTY_LAYERS = {
+  Autauga: 1, Calhoun: 7, Chambers: 8, Chilton: 9, Clay: 12, Cleburne: 13,
+  Coosa: 16, Elmore: 21, Lee: 28, Macon: 30, Montgomery: 33, Randolph: 37,
+  Russell: 38, Shelby: 39, 'St. Clair': 40, Talladega: 42, Tallapoosa: 43,
+};
 
 const TN_COUNTIES = [
   'POLK', 'BRADLEY', 'MCMINN', 'MONROE', 'MEIGS', 'RHEA', 'BLEDSOE', 'CUMBERLAND',
@@ -139,6 +148,25 @@ function nearMineral(point, cells) {
   return false;
 }
 
+// Alabama's county layers were built by different vendors, so acreage, owner
+// and parcel fields are named differently in each one. Read the schema once per
+// layer and use whatever that county actually publishes.
+const AL_FIELD_CACHE = new Map();
+
+async function alLayerSchema(layerId) {
+  if (AL_FIELD_CACHE.has(layerId)) return AL_FIELD_CACHE.get(layerId);
+  const data = await arcgis(`${AL_PARCEL_URL}/${layerId}`, { f: 'json' }, 30000);
+  const names = new Set((data?.fields || []).map((field) => field.name));
+  const schema = {
+    acres: ['GISACRE', 'DEEDED_ACRE', 'DEEDED_ACR', 'ACRES', 'CALC_ACRE'].find((field) => names.has(field)) || null,
+    owner: ['OWNER', 'OWNER_NAME', 'OWNERNME1', 'OWNER1'].find((field) => names.has(field)) || null,
+    parcel: ['PARCELID', 'PARCELNUMB', 'TAX_ID', 'PARCEL_NUM'].find((field) => names.has(field)) || null,
+    hasCoords: names.has('LAT') && names.has('LON'),
+  };
+  AL_FIELD_CACHE.set(layerId, schema);
+  return schema;
+}
+
 const STATE_CONFIG = {
   TN: {
     name: 'Tennessee',
@@ -235,6 +263,55 @@ const STATE_CONFIG = {
         if (id && point) points.set(id, point);
       }
       return points;
+    },
+  },
+  AL: {
+    name: 'Alabama',
+    counties: Object.keys(AL_COUNTY_LAYERS),
+    sourceName: 'Alabama county parcel compilation (county revenue and appraisal records)',
+    sourceUrl: 'https://services6.arcgis.com/VUsVQlvugJlIRS3I/arcgis/rest/services/Alabama_Parcel_Data/FeatureServer',
+    // Alabama publishes one layer per county, each carrying owner, acreage and
+    // a stored coordinate pair, so no separate geometry call is needed.
+    geometryBatch: 0,
+    async fetchCandidates({ county, minAcres, maxAcres, perCounty }) {
+      const layerId = AL_COUNTY_LAYERS[county];
+      if (layerId === undefined) return [];
+      const schema = await alLayerSchema(layerId);
+      if (!schema.acres) throw new Error('County layer publishes no acreage field');
+      const outFields = [schema.acres, schema.owner, schema.parcel, schema.hasCoords ? 'LAT' : null, schema.hasCoords ? 'LON' : null]
+        .filter(Boolean)
+        .join(',');
+      const data = await arcgis(`${AL_PARCEL_URL}/${layerId}/query`, {
+        f: 'json',
+        where: `${schema.acres} >= ${minAcres} AND ${schema.acres} <= ${maxAcres}`,
+        outFields,
+        returnGeometry: schema.hasCoords ? 'false' : 'true',
+        ...(schema.hasCoords ? {} : { outSR: '4326' }),
+        orderByFields: `${schema.acres} DESC`,
+        resultRecordCount: String(perCounty),
+      }, 45000);
+      return (data?.features || []).map((feature) => {
+        const row = feature?.attributes || {};
+        const point = schema.hasCoords
+          ? { lat: Number(row.LAT), lng: Number(row.LON) }
+          : centroid(feature?.geometry);
+        if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return null;
+        const acres = Math.round(Number(row[schema.acres]) || 0);
+        if (!acres || acres < minAcres || acres > maxAcres) return null;
+        return {
+          parcelId: String((schema.parcel ? row[schema.parcel] : '') || '').trim(),
+          county,
+          acres,
+          landValue: 0,
+          taxYear: null,
+          owner: String((schema.owner ? row[schema.owner] : '') || '').trim(),
+          address: '',
+          point,
+        };
+      }).filter((candidate) => candidate && candidate.parcelId);
+    },
+    async fetchGeometry() {
+      return new Map();
     },
   },
   VA: {

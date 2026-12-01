@@ -1,0 +1,107 @@
+{
+  "description": "Refreshes the public-record parcel inventory for Tennessee, North Carolina, Virginia and Alabama from each state's public parcel service.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 7 3 * *",
+      "one_time_date": null,
+      "timezone": "America/New_York",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "regional_parcel_sync",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "sync_tennessee": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "sync-public-land-parcels",
+            "args": {
+              "states": [
+                "TN"
+              ],
+              "per_county": 8
+            }
+          },
+          "then": "sync_north_carolina",
+          "x-base44": {
+            "title": "Sync Tennessee parcels",
+            "description": "Comptroller IMPACT roll"
+          }
+        }
+      },
+      {
+        "sync_north_carolina": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "sync-public-land-parcels",
+            "args": {
+              "states": [
+                "NC"
+              ],
+              "per_county": 8
+            }
+          },
+          "then": "sync_virginia",
+          "x-base44": {
+            "title": "Sync North Carolina parcels",
+            "description": "NC OneMap roll"
+          }
+        }
+      },
+      {
+        "sync_virginia": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "sync-public-land-parcels",
+            "args": {
+              "states": [
+                "VA"
+              ],
+              "per_county": 8
+            }
+          },
+          "then": "sync_alabama",
+          "x-base44": {
+            "title": "Sync Virginia parcels",
+            "description": "VGIN statewide layer"
+          }
+        }
+      },
+      {
+        "sync_alabama": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "sync-public-land-parcels",
+            "args": {
+              "states": [
+                "AL"
+              ],
+              "per_county": 8
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Sync Alabama parcels",
+            "description": "County parcel compilation"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Regional Parcel Sync"
+}
