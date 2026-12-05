@@ -221,6 +221,7 @@ export default function Subscription() {
       } catch (error) {
         if (!cancelled) {
           setVerificationFailed(true);
+          base44.analytics.track({ eventName: "checkout_verification_failed", properties: { platform: "web" } });
           setPurchaseMessage(error?.message || "Could not confirm the web subscription yet.");
         }
       } finally {
@@ -393,10 +394,12 @@ export default function Subscription() {
   };
 
   const startWebCheckout = async (planCode) => {
-    // Stripe collects the receipt email during secure checkout. Don't block a
-    // guest's purchase behind a second email form on our own page.
-    // A voluntarily provided email can still be used for checkout recovery.
+    // Track purchase intent before any account prompt so the funnel includes
+    // visitors who decide to subscribe before creating an account.
+    trackSubscriptionAction(user, "subscribe_cta_clicked", "web", planCode);
+    base44.analytics.track({ eventName: "buy_button_clicked", properties: { plan_code: planCode, platform: "web" } });
     if (!user?.id) {
+      base44.analytics.track({ eventName: "checkout_registration_required", properties: { plan_code: planCode } });
       navigate(`/register?returnTo=${encodeURIComponent(`/subscribe?returnTo=${encodeURIComponent(returnTo)}`)}`);
       return;
     }
@@ -406,8 +409,6 @@ export default function Subscription() {
       document.getElementById("checkout-email")?.focus();
       return;
     }
-    trackSubscriptionAction(user, "subscribe_cta_clicked", "web", planCode);
-    base44.analytics.track({ eventName: "buy_button_clicked", properties: { plan_code: planCode, platform: "web", user_email: user?.email || "anonymous" } });
     setPurchaseMessage("");
     setBuyingId(planCode);
 
@@ -444,6 +445,7 @@ export default function Subscription() {
       }
 
       trackSubscriptionAction(user, "checkout_created", "web", planCode);
+      base44.analytics.track({ eventName: "checkout_session_created", properties: { plan_code: planCode, platform: "web" } });
       if (checkoutTab) {
         checkoutTab.location.replace(payload.checkout_url);
       } else {
@@ -453,6 +455,7 @@ export default function Subscription() {
       if (checkoutTab) checkoutTab.close();
       const message = error?.message || "Could not start checkout.";
       trackSubscriptionAction(user, "checkout_error", "web", message);
+      base44.analytics.track({ eventName: "checkout_session_failed", properties: { plan_code: planCode, platform: "web" } });
       setPurchaseMessage(message);
     } finally {
       setBuyingId("");
