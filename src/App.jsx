@@ -154,8 +154,12 @@ const AuthenticatedApp = () => {
   useEffect(() => {
     const pageSeo = {
       "/": {
-        title: "Interactive Quarry Map | S&S Rock Holdings",
-        description: "Explore a live interactive quarry map across the Southeast. Search mines and aggregate properties by location, status and rock type, then investigate ownership, parcels, geology, and permits."
+        title: "Sticks & Stone Land Co. | Quarry & Aggregate Intelligence",
+        description: "Sticks & Stone Land Co. maps quarry and aggregate properties with source-linked ownership, geology, permit, and market intelligence."
+      },
+      "/preview": {
+        title: "Sample Quarry Record | Sticks & Stone Land Co.",
+        description: "See a source-linked sample quarry record from Sticks & Stone Land Co., then create an account to search quarry and aggregate properties."
       },
       "/discover": {
         title: "Explore Quarry Intelligence | S&S Rock Holdings",
