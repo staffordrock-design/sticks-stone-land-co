@@ -24,6 +24,8 @@ const EXEMPT_PATHS = new Set([
   "/account/delete",
   "/account-deletion",
   "/subscribe",
+  "/preview",
+  "/due-diligence",
   "/get-started",
   // Free account + network workspace. These pages are intentionally available
   // without a paid quarry-intelligence subscription so a new member can create
