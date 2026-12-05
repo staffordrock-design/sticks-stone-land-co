@@ -17,9 +17,11 @@ import MembershipRequiredGate from './components/MembershipRequiredGate';
 import AppLoadingScreen from './components/AppLoadingScreen';
 import { isNativeIOS, currentAppleSubscriptionAccess } from '@/lib/appleSubscriptions';
 import { isOwner } from '@/lib/ownerAccess';
+import { base44 } from '@/api/base44Client';
 import { Capacitor } from '@capacitor/core';
 // Add page imports here
 const Home = lazy(() => import('./pages/Home'));
+const PublicPreview = lazy(() => import('./pages/PublicPreview'));
 const QuarryMarketplace = lazy(() => import('./pages/QuarryMarketplace'));
 const ListingDetail = lazy(() => import('./pages/ListingDetail'));
 const LandPropertyDetail = lazy(() => import('./pages/LandPropertyDetail'));
@@ -132,7 +134,7 @@ const AuthenticatedApp = () => {
   const { pathname, search } = useLocation();
   // Account-first web and mobile. Legal/help/auth routes stay public.
   // Verified legacy Apple purchasers can keep using previously paid access.
-  const publicAccountPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/privacy', '/terms', '/support', '/account/delete', '/account-deletion'];
+  const publicAccountPaths = ['/', '/preview', '/subscribe', '/sell', '/due-diligence', '/data-sources', '/enterprise', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/privacy', '/terms', '/support', '/account/delete', '/account-deletion'];
   const checkoutParams = new URLSearchParams(search);
   const checkoutReturn = pathname === '/subscribe' && checkoutParams.get('checkout') === 'success' && Boolean(checkoutParams.get('session_id'));
   const nativeIOS = isNativeIOS();
@@ -146,8 +148,8 @@ const AuthenticatedApp = () => {
     return () => { cancelled = true; };
   }, [nativeIOS, user?.id, isLoadingAuth, isLoadingPublicSettings, pathname]);
   const requiresAccount = !publicAccountPaths.includes(pathname) && !(checkoutReturn && !Capacitor.isNativePlatform());
-  const publicPath = isNativeIOS() || ['/', '/discover', '/search', '/subscribe', '/privacy', '/terms', '/support', '/data-sources', '/sell', '/due-diligence', '/get-started', '/account/delete', '/account-deletion', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/us-geology-map', '/enterprise'].includes(pathname);
-  const hideBottomNav = ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent"].includes(pathname);
+  const publicPath = isNativeIOS() || ['/', '/preview', '/discover', '/search', '/subscribe', '/privacy', '/terms', '/support', '/data-sources', '/sell', '/due-diligence', '/get-started', '/account/delete', '/account-deletion', '/login', '/register', '/forgot-password', '/reset-password', '/oauth/consent', '/us-geology-map', '/enterprise'].includes(pathname);
+  const hideBottomNav = ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent", "/preview"].includes(pathname) || (pathname === "/" && !user?.id);
 
   useEffect(() => {
     const pageSeo = {
@@ -310,7 +312,8 @@ const AuthenticatedApp = () => {
     <Suspense fallback={<PageLoader />}>
     <Routes>
       {/* Add your page Route elements here */}
-      <Route path="/" element={<PageTransition><QuarryMarketplace /></PageTransition>} />
+      <Route path="/" element={<PageTransition>{user?.id ? <QuarryMarketplace /> : <PublicPreview />}</PageTransition>} />
+      <Route path="/preview" element={<PageTransition><PublicPreview /></PageTransition>} />
       <Route path="/discover" element={<PageTransition><Home /></PageTransition>} />
       <Route path="/search" element={<PageTransition><QuarryMarketplace /></PageTransition>} />
       <Route path="/quarry-intelligence" element={<PageTransition><QuarryIntelligence /></PageTransition>} />
