@@ -21,6 +21,8 @@ const PUBLIC_PATHS = new Set([
   "/account/delete",
   "/account-deletion",
   "/subscribe",
+  "/preview",
+  "/due-diligence",
   "/get-started",
   "/search",
   "/enterprise",
