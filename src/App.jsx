@@ -229,7 +229,7 @@ const AuthenticatedApp = () => {
 
     const seo = pageSeo[pathname] || pageSeo["/"];
     const canonicalUrl = `https://ssrockholdings.com${pathname === "/" ? "/" : pathname}`;
-    const nonIndexable = pathname.startsWith("/admin/") || ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent", "/messages", "/profile", "/buyer-profile", "/seller-portal", "/seller-dashboard", "/opportunities", "/account/delete", "/account-deletion", "/get-started", "/watchlist", "/deal-investor", "/network/watchlist", "/network/deals/new", "/network/deals/activity"].includes(pathname);
+    const nonIndexable = requiresAccount || pathname.startsWith("/admin/") || ["/login", "/register", "/forgot-password", "/reset-password", "/oauth/consent", "/messages", "/profile", "/buyer-profile", "/seller-portal", "/seller-dashboard", "/opportunities", "/account/delete", "/account-deletion", "/get-started", "/watchlist", "/deal-investor", "/network/watchlist", "/network/deals/new", "/network/deals/activity"].includes(pathname);
 
     const setMeta = (selector, attribute, value) => {
       let tag = document.head.querySelector(selector);
@@ -258,7 +258,7 @@ const AuthenticatedApp = () => {
       document.head.appendChild(canonical);
     }
     canonical.setAttribute("href", canonicalUrl);
-  }, [pathname]);
+  }, [pathname, requiresAccount]);
 
   // SIGNUP conversion — fires once on a brand-new user's first authenticated render.
   useEffect(() => {
