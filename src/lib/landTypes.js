@@ -1,22 +1,18 @@
-// Shared definitions for the land side of the marketplace (farms, ranches,
-// timber/hunting and mineral-potential acreage) so the property-type switch,
-// the results list, the map card and the detail page all agree.
+// Shared definitions for the land side of the marketplace, which is mineral
+// ground only: quarry and mine sites live in MiningSite and Listing, and
+// acreage with recorded mineral potential lives here.
 
 export const LAND_TYPES = [
   { value: "Mineral Potential", filter: "mineral", label: "Mineral potential", short: "Minerals" },
-  { value: "Timber & Hunting", filter: "timber", label: "Timber & hunting", short: "Timber" },
 ];
 
 export const PROPERTY_FILTERS = [
-  { id: "all", label: "All land" },
+  { id: "all", label: "All properties" },
   { id: "quarry", label: "Quarries" },
   { id: "mineral", label: "Mineral potential" },
-  { id: "timber", label: "Timber & hunting" },
 ];
 
 const TYPE_STYLES = {
-  "Farm & Ranch": "bg-emerald-100 text-emerald-900",
-  "Timber & Hunting": "bg-amber-100 text-amber-900",
   "Mineral Potential": "bg-blue-100 text-blue-900",
 };
 
@@ -37,8 +33,6 @@ export function landStatusStyle(status) {
 }
 
 const MARKER_COLORS = {
-  "Farm & Ranch": "#15803d",
-  "Timber & Hunting": "#b45309",
   "Mineral Potential": "#1d4ed8",
 };
 

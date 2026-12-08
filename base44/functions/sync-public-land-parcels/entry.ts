@@ -5,9 +5,10 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 // inventory marked "Public Record". These are research records, never
 // listings: the public rolls carry no for-sale status.
 //
-// Quarry and mineral focus: farmland is never created here. A tract is filed
-// as Mineral Potential when a USGS mineral occurrence is mapped within roughly
-// three miles of it, otherwise as Timber & Hunting acreage.
+// Quarry and mineral focus: only mineral ground is created here. A tract is
+// filed when a USGS mineral occurrence is mapped within roughly three miles of
+// it; everything else is skipped, so no farm, timber or hunting acreage ever
+// reaches the map.
 const TN_ASSESS_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcel_Layer_Labels/FeatureServer/1/query';
 const TN_PARCEL_URL = 'https://maps.cot.tn.gov/server3/rest/services/IMPACT/Parcels/FeatureServer/0/query';
 const NC_PARCEL_URL = 'https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/MapServer/1/query';
@@ -377,13 +378,13 @@ function buildRecord({ state, config, candidate, point, mineralNear }) {
       ? `Appraised land value $${landValue.toLocaleString()}${candidate.taxYear ? ` for tax year ${candidate.taxYear}` : ''}.`
       : '',
     mineralNote,
-    'Land use is not stated in the public record, so the property type shown is screened from tract size and mapped mineral occurrences.',
+    'Land use is not stated in the public record; the tract is filed as mineral ground because of the nearby mapped occurrence.',
     'This tract is not listed for sale.',
   ].filter(Boolean).join(' ');
 
   return {
     title: `${acres.toLocaleString()}-Acre Unimproved Tract, ${county} County, ${state}`,
-    property_type: mineralNear ? 'Mineral Potential' : 'Timber & Hunting',
+    property_type: 'Mineral Potential',
     status: 'Public Record',
     state,
     county,
@@ -399,7 +400,7 @@ function buildRecord({ state, config, candidate, point, mineralNear }) {
       'Not for sale',
       ...(mineralNear ? ['Near recorded mineral occurrence'] : []),
     ],
-    use_types: mineralNear ? ['Mineral', 'Timber', 'Hunting'] : ['Timber', 'Hunting', 'Recreational'],
+    use_types: ['Mineral', 'Quarry', 'Aggregate'],
     mineral_rights: 'Unknown',
     listing_source: config.sourceName,
     source_url: config.sourceUrl,
@@ -460,12 +461,25 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
     return new Set();
   });
 
+  // Only mineral ground belongs on this map. Without an index of recorded
+  // occurrences nothing can be screened, so the run stops rather than filing
+  // unscreened acreage.
+  if (!cells.size) {
+    errors.push({ state, step: 'minerals', error: 'No mineral occurrences indexed; run skipped so non-mineral acreage is not created' });
+    return { created: 0, skipped_no_mineral: 0, counties_checked: counties.length };
+  }
+
   const records = [];
   let skippedNoGeometry = 0;
+  let skippedNoMineral = 0;
   for (const candidate of pending) {
     const point = candidate.point || points.get(candidate.parcelId);
     if (!point) {
       skippedNoGeometry += 1;
+      continue;
+    }
+    if (!nearMineral(point, cells)) {
+      skippedNoMineral += 1;
       continue;
     }
     records.push(buildRecord({
@@ -473,7 +487,7 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
       config,
       candidate,
       point,
-      mineralNear: nearMineral(point, cells),
+      mineralNear: true,
     }));
   }
 
@@ -498,8 +512,10 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
       const lat = Number(record.latitude);
       const lng = Number(record.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-      const want = nearMineral({ lat, lng }, cells) ? 'Mineral Potential' : 'Timber & Hunting';
-      if (record.property_type !== want) updates.push({ id: record.id, property_type: want });
+      if (!nearMineral({ lat, lng }, cells)) continue;
+      if (record.property_type !== 'Mineral Potential') {
+        updates.push({ id: record.id, property_type: 'Mineral Potential' });
+      }
     }
     for (let index = 0; index < updates.length; index += 200) {
       await base44.asServiceRole.entities.LandProperty.bulkUpdate(updates.slice(index, index + 200));
@@ -511,6 +527,7 @@ async function syncState({ base44, state, minAcres, maxAcres, perCounty, countie
     created,
     skipped_existing: existingLinks.size,
     skipped_no_geometry: skippedNoGeometry,
+    skipped_no_mineral: skippedNoMineral,
     reclassified,
     counties_checked: counties.length,
     mineral_points_indexed: cells.size,

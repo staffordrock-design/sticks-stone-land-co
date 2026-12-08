@@ -8,7 +8,7 @@ import { formatPrice, landStatusStyle, landTypeStyle } from "@/lib/landTypes";
 function ResultRow({ site, selected, onChoose, onHover }) {
   const acres = formatAcreage(site.acreage);
 
-  // Land listings (farms, ranches, timber/hunting, mineral acreage) sit in the
+  // Mineral ground records sit in the
   // same results list as quarry records but carry their own badges.
   if (site.record_kind === "land") {
     const land = site._land || {};

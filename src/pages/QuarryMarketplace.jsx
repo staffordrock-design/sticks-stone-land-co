@@ -141,7 +141,7 @@ export default function QuarryMarketplace() {
     return () => { cancelled = true; };
   }, [checking, hasProfessional, state, retryToken]);
 
-  // Land listings (farms, ranches, timber/hunting, mineral acreage) load on
+  // Mineral ground (public-record acreage with a nearby occurrence) loads on
   // their own so a quarry data problem never blanks the land side or vice versa.
   useEffect(() => {
     let cancelled = false;
@@ -444,7 +444,7 @@ export default function QuarryMarketplace() {
                 onKeyDown={(event) => {
                   if (event.key === "Enter") { setResultsOpen(true); setResultLimit(30); setLayersOpen(false); }
                 }}
-                placeholder="Quarry, farm, timber or land — name, county, owner or ID"
+                placeholder="Quarry or mineral ground — name, county, owner or ID"
                 aria-label="Search property records"
                 className="h-12 w-full rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-9 text-sm font-medium text-slate-950 outline-none placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-100"
               />
