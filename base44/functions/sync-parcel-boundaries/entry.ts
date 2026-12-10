@@ -96,7 +96,10 @@ async function fetchAssessmentWithRetry(parcelId: string): Promise<any | null> {
   return null;
 }
 
-async function lookupParcel(lat: number, lng: number) {
+// `needOwner` lets an acreage-only backfill skip the separate assessment call:
+// the parcel feature already carries CALC_ACRE, and the assessment service is
+// the slowest, flakiest hop in the chain.
+async function lookupParcel(lat: number, lng: number, needOwner = true) {
   const params = new URLSearchParams({
     f: "geojson",
     where: "1=1",
@@ -109,7 +112,7 @@ async function lookupParcel(lat: number, lng: number) {
     outSR: "4326",
     resultRecordCount: "1",
   });
-  const data = await fetchJson(`${PARCEL_SERVICE}?${params.toString()}`);
+  const data = await fetchJson(`${PARCEL_SERVICE}?${params.toString()}`, 30000);
   const feature = data?.features?.[0];
   if (!feature) return null;
 
@@ -122,7 +125,7 @@ async function lookupParcel(lat: number, lng: number) {
 
   const parcelId = String(props.GISLINK || props.GISLINK2 || "").trim();
   let assessment: any = null;
-  if (parcelId) {
+  if (parcelId && (needOwner || !Number(props.CALC_ACRE))) {
     assessment = await fetchAssessmentWithRetry(parcelId);
   }
 
@@ -138,7 +141,7 @@ async function processSite(base44: any, site: any, verification?: any) {
   }
 
   try {
-    const result = await lookupParcel(lat, lng);
+    const result = await lookupParcel(lat, lng, !site.parcel_owner);
     if (!result || result.boundary_polygon.length < 3) {
       await saveVerification(base44, site, "No Parcel Match", {}, verification);
       return { status: "no_match" };
@@ -217,7 +220,7 @@ Deno.serve(async (req) => {
     const user = await base44.auth.me().catch(() => null);
     if (user && user.role !== "admin") return Response.json({ error: "Admin access required" }, { status: 403 });
     const body = await req.json().catch(() => ({}));
-    const limit = Math.min(Math.max(Number(body?.limit || 25), 1), 40);
+    const limit = Math.min(Math.max(Number(body?.limit || 25), 1), 120);
     const concurrency = Math.min(Math.max(Number(body?.concurrency || 2), 1), 3);
     const startedAt = Date.now();
     const TIME_BUDGET_MS = 240000; // 4 min budget, leaving 60s buffer under the 5 min function limit
@@ -313,7 +316,12 @@ Deno.serve(async (req) => {
       const batch = await base44.asServiceRole.entities.MiningSite.filter({ state: "TN" }, "-updated_date", 500, skip);
       allSites.push(...(batch || []));
       for (const s of batch || []) {
-        if (isQuarryRelevant(s) && (!s.parcel_owner || !String(s.parcel_owner).trim())) candidateSites.push(s);
+        // Acreage is what the valuation needs, so a site with an owner already on
+        // file is still a candidate when it has no acreage: the parcel lookup
+        // fills in the acreage, owner and deed from the same assessment record.
+        const missingOwner = !s.parcel_owner || !String(s.parcel_owner).trim();
+        const missingAcreage = !(Number(s.acreage) > 0);
+        if (isQuarryRelevant(s) && (missingOwner || missingAcreage)) candidateSites.push(s);
       }
       if (!batch || batch.length < 500) break;
     }
@@ -365,7 +373,9 @@ Deno.serve(async (req) => {
           if (errorDetails.length < 10) errorDetails.push(r.error || "unknown");
           if (r.error && r.error.includes("timeout")) {
             consecutiveTimeouts++;
-            if (consecutiveTimeouts >= 4) { circuitBroken = true; break; }
+            // The Comptroller service is intermittent: a couple of slow rounds
+            // should not end a whole acreage backfill, only a sustained outage.
+            if (consecutiveTimeouts >= 8) { circuitBroken = true; break; }
           }
         }
       }
