@@ -30,6 +30,9 @@ export default async function (req: Request) {
     const states: string[] = Array.isArray(body?.states) && body.states.length ? body.states.map((s: any) => String(s).toUpperCase()) : SOUTHEAST_STATES;
     const maxSites = Math.max(500, Math.min(40000, Number(body?.max_sites) || 6000));
     const onlyMissing = Boolean(body?.only_missing);
+    // Recomputes only the sites still showing no dollar estimate, so a better
+    // acreage basis can be applied without re-walking the whole inventory.
+    const onlyUnvalued = Boolean(body?.only_unvalued);
     const svc = base44.asServiceRole;
 
     // Supporting datasets are small and complete; load each once per run.
@@ -88,6 +91,7 @@ export default async function (req: Request) {
           scanned += 1;
           if (!site?.id || !isQuarryRelevant(site)) continue;
           if (onlyMissing && site.screening_computed_at) { skipped += 1; continue; }
+          if (onlyUnvalued && site.screening_value_mid != null) { skipped += 1; continue; }
 
           const stored = buildSiteScreening({
             site,

@@ -147,18 +147,31 @@ export function matchComparableSales(site, comps = [], geology = null) {
   return scored.slice(0, 6).map((s) => s.comp);
 }
 
+// Acreage basis, most authoritative first: the parcel acreage on record, then the
+// acreage the controlling mining permit states, then the acreage the reserve
+// screening already used. Mirrors base44/shared/quarryValuation.js.
+function resolveAcres(site, parcel) {
+  const parcelAcres = n(site?.acreage) ?? n(parcel?.acreage);
+  if (parcelAcres && parcelAcres > 0) return { acres: parcelAcres, basis: "parcel acreage" };
+  const permitted = n(site?.permitted_acres);
+  if (permitted && permitted > 0) return { acres: permitted, basis: "permitted acreage" };
+  const reserve = n(site?.reserve_acres);
+  if (reserve && reserve > 0) return { acres: reserve, basis: "reserve acreage" };
+  return { acres: null, basis: null };
+}
+
 export function calculateComparableQuarryValue({ site, parcel, profile, geology, comps = [] } = {}) {
   if (!site) return null;
-  const acres = n(site.acreage) ?? n(parcel?.acreage);
-  if (!acres || acres <= 0) {
+  const { acres, basis: acresBasis } = resolveAcres(site, parcel);
+  if (!acres) {
     return {
       available: false,
-      acres,
-      reason: "A verified parcel acreage is required before a comp-based estimate is shown.",
+      acres: null,
+      reason: "No parcel or permitted acreage on record yet, so a comp-based estimate cannot be shown.",
     };
   }
 
-  const matched = matchComparableSales(site, comps, geology);
+  const matched = matchComparableSales({ ...site, acreage: acres }, comps, geology);
   const perAcreValues = matched
     .map((c) => {
       const ppa = n(c.price_per_acre);
@@ -215,7 +228,7 @@ export function calculateComparableQuarryValue({ site, parcel, profile, geology,
     perAcreHigh: Math.round(high / acres),
     confidence,
     method: "comparable_sales",
-    basis: [basis, `${Number(acres).toLocaleString()} acres`, permitted ? "permit evidence" : "no permit on file", hasRock ? "mapped geology" : null].filter(Boolean),
+    basis: [basis, `${Number(acres).toLocaleString()} acres (${acresBasis})`, permitted ? "permit evidence" : "no permit on file", hasRock ? "mapped geology" : null].filter(Boolean),
     matchedCompCount: perAcreValues.length,
     disclaimer: "Indicative marketplace range from comparable sales / regional benchmarks. Not an appraisal, reserve estimate, or sale recommendation.",
   };
