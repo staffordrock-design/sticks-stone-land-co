@@ -221,7 +221,7 @@ Deno.serve(async (req) => {
     if (user && user.role !== "admin") return Response.json({ error: "Admin access required" }, { status: 403 });
     const body = await req.json().catch(() => ({}));
     const limit = Math.min(Math.max(Number(body?.limit || 25), 1), 120);
-    const concurrency = Math.min(Math.max(Number(body?.concurrency || 2), 1), 3);
+    const concurrency = Math.min(Math.max(Number(body?.concurrency || 2), 1), 5);
     const startedAt = Date.now();
     const TIME_BUDGET_MS = 240000; // 4 min budget, leaving 60s buffer under the 5 min function limit
 
